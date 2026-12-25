@@ -55,6 +55,7 @@ button:active{transform:translateY(3px);box-shadow:0 2px 0 #0005}
 .av.sel{background:#5eead4}
 .die.ready{cursor:pointer;outline:5px solid #5eead4;outline-offset:6px;animation:pulse 1s ease-in-out infinite alternate}
 @keyframes pulse{to{transform:scale(1.08)}}
+button.wrong,.card.sel.wrong{background:#ff4d5e;color:#fff;animation:shake .4s}
 </style>
 </head>
 <body>
@@ -70,15 +71,20 @@ const esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
 
 let peer, host=null, conn=null, view=null, sel=[], conns={}, session=load('wuerfel_session');
 
-// Findet Vorzeichen: alle Karten (all=true) oder eine Auswahl ergeben das Ziel
+// Pro Zug entweder nur addieren ODER nur subtrahieren (größte Karte minus die anderen)
+function hasSum(cards,target){
+  const sums=new Set([0]);
+  for(const c of cards)for(const x of [...sums])if(x+c<=target)sums.add(x+c);
+  return sums.has(target);
+}
 function solve(cards,target,all){
-  let sums=new Map([[0,[]]]);
-  for(const c of cards){
-    const next=new Map(all?[]:sums);
-    for(const [s,p] of sums) for(const v of [c,-c]) if(!next.has(s+v)) next.set(s+v,[...p,v]);
-    sums=next;
+  if(!all)return hasSum(cards,target)||cards.some((c,i)=>c>target&&hasSum(cards.filter((_,j)=>j!==i),c-target));
+  const sum=cards.reduce((a,b)=>a+b,0),max=Math.max(...cards);
+  if(sum===target)return [...cards];
+  if(cards.length>1&&2*max-sum===target){
+    const rest=[...cards];rest.splice(rest.indexOf(max),1);
+    return [max,...rest.map(c=>-c)];
   }
-  return sums.get(target);
 }
 
 /* ---------- Gastgeber: verwaltet das Spiel ---------- */
@@ -107,9 +113,14 @@ function act(id,type,data){
         host.msg=p.name+': '+eq.sort((a,b)=>b-a).map((v,i)=>(v<0?' − ':i?' + ':'')+Math.abs(v)).join('')+' = '+host.die;
         if(p.hand.length)next();else{host.phase='end';host.winner=p.name}
       }
-    }else if(type==='draw'&&host.die&&!host.drawn&&(p.bot||!solve(p.hand,host.die))){
+    }else if(type==='draw'&&host.die&&!host.drawn){
       host.card=draw();p.hand.push(host.card);p.hand.sort();host.draws++;host.drawn=true;host.msg=p.name+' zieht eine Karte.';
-    }else if(type==='pass'&&host.drawn&&(p.bot||!solve(p.hand,host.die)))next();
+    }else if(type==='pass'&&host.die){
+      // Ohne Ablegen und ohne Ziehen gibt es beim Weitergeben eine Strafkarte
+      if(!host.drawn){p.hand.push(draw());p.hand.sort();host.draws++;host.msg=p.name+' zieht 1 Karte und gibt weiter.';}
+      else host.msg=p.name+' gibt weiter.';
+      next();
+    }
   }
   send();
 }
@@ -205,7 +216,7 @@ function tone(freq,at=0,len=.18,type='sine'){
   if(!audio)return;
   const t=audio.currentTime+at,o=audio.createOscillator(),g=audio.createGain();
   o.type=type;o.frequency.value=freq;
-  const vol=type==='square'?.06:.12;
+  const vol=type==='square'?.18:.35;
   g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(vol,t+.012);g.gain.exponentialRampToValueAtTime(.0001,t+len);
   o.connect(g).connect(audio.destination);o.start(t);o.stop(t+len+.02);
 }
@@ -213,7 +224,7 @@ const PIPS=[[],[4],[2,6],[2,4,6],[0,2,6,8],[0,2,4,6,8],[0,2,3,5,6,8]];
 const pips=n=>Array.from({length:9},(_,i)=>`<s class="${PIPS[n].includes(i)?'p':''}"></s>`).join('');
 function animate(){
   rolling=true;
-  for(let i=0;i<11;i++)tone(150+Math.random()*250,i*.09,.06,'square');
+  for(let i=0;i<11;i++)tone(500+Math.random()*500,i*.09,.08,'square');
   tone(660,1.05,.2,'triangle');tone(990,1.17,.35,'triangle');
   const spin=setInterval(()=>{face=1+(Math.random()*6|0);const d=$('die');if(d)d.innerHTML=pips(face)},90);
   setTimeout(()=>{clearInterval(spin);rolling=false;render()},1100);
@@ -226,7 +237,7 @@ function swish(at,freq=2500){
   const n=audio.sampleRate*.14|0, buf=audio.createBuffer(1,n,audio.sampleRate), d=buf.getChannelData(0);
   for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*Math.sin(Math.PI*i/n);
   const src=audio.createBufferSource(), flt=audio.createBiquadFilter(), g=audio.createGain();
-  src.buffer=buf;flt.type='bandpass';flt.frequency.value=freq;g.gain.value=.6;
+  src.buffer=buf;flt.type='bandpass';flt.frequency.value=freq;g.gain.value=1.5;
   src.connect(flt);flt.connect(g);g.connect(audio.destination);src.start(audio.currentTime+at);
 }
 let fx={};
@@ -253,7 +264,7 @@ function home(){
   <button id="solo">Alleine gegen Robo</button>
   <button id="new">Spiel erstellen</button>
   <input id="code" placeholder="4-stelliger Raumcode" inputmode="numeric" maxlength="4">
-  <button class="alt" id="join">Beitreten</button><button class="alt" onclick="testSound()">🔊 Ton testen</button><p id="msg" class="msg"></p><small>Version 8</small>`;
+  <button class="alt" id="join">Beitreten</button><button class="alt" onclick="testSound()">🔊 Ton testen</button><p id="msg" class="msg"></p><small>Version 12</small>`;
   const name=()=>avatar+' '+($('name').value.trim()||'Spieler');
   $('solo').onclick=()=>{
     session={name:name(),isHost:true};save('wuerfel_session',session);
@@ -296,14 +307,15 @@ function render(){
     const t=v.myTurn, can=v.die&&solve(v.hand,v.die), ok=sel.length&&solve(sel.map(i=>v.hand[i]),v.die,true);
     let btn='';
     if(t&&!v.die)btn='<p><b>👆 Tippe auf den Würfel</b></p>';
-    else if(t&&can)btn=`<button onclick="emit('play',sel)" ${ok?'':'disabled'}>Karten ablegen</button>`;
-    else if(t&&!v.drawn)btn=`<button onclick="emit('draw')">Geht nicht – 1 Karte ziehen</button>`;
-    else if(t)btn=`<button onclick="emit('pass')">Weiter ➡️ nächster Spieler</button>`;
+    else if(t){
+      btn=`<button id="play" onclick="tryPlay()">Karten ablegen</button>`;
+      btn+=`<button class="alt" onclick="emit('draw')" ${v.drawn?'disabled':''}>1 Karte ziehen</button><button class="alt" onclick="emit('pass')">Weitergeben ➡️</button>`;
+    }
     const n=v.players.length, who=k=>esc(v.players[k].name);
     app.innerHTML=`<div class="turn"><div>Jetzt dran<b>${t?'Du':who(v.turn)}</b></div><div>Als Nächstes<b>${who((v.turn+1)%n)}</b></div></div>
     ${list}<div class="stage"><div id="die" class="die ${rolling?'roll':t&&!v.die?'ready':''}" ${t&&!v.die&&!rolling?`role="button" tabindex="0" aria-label="Würfeln" onclick="emit('roll')"`:''}>${pips(rolling?face:v.shown||0)}</div></div>
     <div class="pile">
-    <button class="back ${fx.draw?'shake':''}" aria-label="Kartenstapel" onclick="emit('draw')" ${t&&v.die&&!can&&!v.drawn&&!rolling?'':'disabled'}>?</button>
+    <button class="back ${fx.draw?'shake':''}" aria-label="Kartenstapel" onclick="emit('draw')" ${t&&v.die&&!v.drawn&&!rolling?'':'disabled'}>?</button>
     ${v.card?`<div class="new">${v.card}</div>`:''}
     <small>${v.card?'Deine gezogene Karte':'Verdeckter Stapel'}</small></div>
     ${v.played.length?`<div class="played ${fx.play?'fly':''}">${v.played.map((c,i)=>`<span style="animation-delay:${i*.12}s">${c}</span>`).join('')}<small>Zuletzt abgelegt</small></div>`:''}
@@ -311,6 +323,16 @@ function render(){
     ${rolling?'':btn}
     <div class="hand ${fx.deal?'deal':''}">${v.hand.map((c,i)=>`<button class="card ${sel.includes(i)?'sel':''}" style="animation-delay:${i*.11}s" onclick="pick(${i})">${c}</button>`).join('')}</div>${exit}`;
   }
+}
+function tryPlay(){
+  if(rolling)return;
+  if(sel.length&&solve(sel.map(i=>view.hand[i]),view.die,true))return emit('play',sel);
+  tone(220,0,.18,'sawtooth');tone(160,.2,.35,'sawtooth');
+  const b=$('play');
+  b.classList.add('wrong');
+  b.textContent=sel.length?'✖ Ergibt nicht '+view.die:'✖ Erst Karten wählen';
+  document.querySelectorAll('.card.sel').forEach(c=>c.classList.add('wrong'));
+  clearTimeout(tryPlay.t);tryPlay.t=setTimeout(render,1100);
 }
 function pick(i){
   if(!view.myTurn||!view.die||rolling)return;
