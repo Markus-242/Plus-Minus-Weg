@@ -50,6 +50,9 @@ button:active{transform:translateY(3px);box-shadow:0 2px 0 #0005}
 .shake{animation:shake .4s}
 @keyframes shake{30%{transform:translateX(-10px) rotate(-8deg)}70%{transform:translateX(10px) rotate(8deg)}}
 @media(prefers-reduced-motion:reduce){*{animation-duration:.01s!important}}
+.avs{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}
+.av{padding:8px 0;font-size:24px;background:#ffffff1a;box-shadow:none}
+.av.sel{background:#5eead4}
 </style>
 </head>
 <body>
@@ -85,7 +88,7 @@ function act(id,type,data){
   const p=host.players[host.turn], mine=p&&p.id===id;
   if(type==='join'){
     if(!host.players.some(x=>x.id===id)&&host.phase==='lobby'&&host.players.length<6)
-      host.players.push({id,name:String(data).slice(0,12),hand:[]});
+      host.players.push({id,name:String(data).slice(0,17),hand:[]});
   }else if(type==='start'&&id===host.owner&&host.players.length>1){
     host.deck=newDeck();
     host.players.forEach(x=>x.hand=Array.from({length:7},draw).sort());
@@ -102,13 +105,39 @@ function act(id,type,data){
         host.msg=p.name+': '+eq.sort((a,b)=>b-a).map((v,i)=>(v<0?' − ':i?' + ':'')+Math.abs(v)).join('')+' = '+host.die;
         if(p.hand.length)next();else{host.phase='end';host.winner=p.name}
       }
-    }else if(type==='draw'&&host.die&&!host.drawn&&!solve(p.hand,host.die)){
+    }else if(type==='draw'&&host.die&&!host.drawn&&(p.bot||!solve(p.hand,host.die))){
       host.card=draw();p.hand.push(host.card);p.hand.sort();host.draws++;host.drawn=true;host.msg=p.name+' zieht eine Karte.';
-    }else if(type==='pass'&&host.drawn&&!solve(p.hand,host.die))next();
+    }else if(type==='pass'&&host.drawn&&(p.bot||!solve(p.hand,host.die)))next();
   }
   send();
 }
 function next(){host.turn=(host.turn+1)%host.players.length;host.die=0;host.drawn=false}
+
+/* ---------- Computerspieler Robo ---------- */
+let botTimer;
+function botChoice(hand,die){
+  // Sucht wie ein Mensch zuerst einzelne Karten und Paare, dann wählt der Zufall
+  const easy=[];
+  hand.forEach((a,i)=>{
+    if(a===die)easy.push([i]);
+    hand.forEach((b,j)=>{if(j>i&&(a+b===die||Math.abs(a-b)===die))easy.push([i,j])});
+  });
+  if(easy.length)return easy[Math.random()*easy.length|0];
+  // Größere Kombinationen findet Robo nur manchmal
+  if(Math.random()<.5)return null;
+  for(let m=1;m<1<<hand.length;m++){
+    const idx=hand.map((_,i)=>i).filter(i=>m>>i&1);
+    if(idx.length===3&&solve(idx.map(i=>hand[i]),die,true))return idx;
+  }
+  return null;
+}
+function botStep(){
+  const p=host&&host.players[host.turn];
+  if(!p||!p.bot||host.phase!=='game')return;
+  if(!host.die)return act(p.id,'roll');
+  const c=botChoice(p.hand,host.die);
+  act(p.id,c?'play':host.drawn?'pass':'draw',c);
+}
 
 function viewFor(id){
   const i=host.players.findIndex(p=>p.id===id), p=host.players[i];
@@ -120,10 +149,13 @@ function send(){
   save('wuerfel_host',host);
   for(const id in conns) if(conns[id].open) conns[id].send(viewFor(id));
   show(viewFor(me));
+  clearTimeout(botTimer);
+  if(host.phase==='game'&&host.players[host.turn].bot)botTimer=setTimeout(botStep,2500);
 }
 
 /* ---------- Verbindung ---------- */
 function startHost(){
+  if(host.solo)return send();
   peer=new Peer(PRE+host.code);
   peer.on('open',send);
   peer.on('connection',c=>c.on('data',m=>{conns[m.id]=c;act(m.id,m.type,m.data)}));
@@ -191,13 +223,26 @@ function effects(old,v){
 }
 
 /* ---------- Anzeige ---------- */
+const AVATARS=['🦊','🐼','🦁','🐸','🐵','🐯','🐨','🐰','🦄','🐧','🐶','🐱'];
+let avatar=load('wuerfel_avatar')||AVATARS[0];
+function choose(a){
+  avatar=a;save('wuerfel_avatar',a);tone(700,0,.08,'sine');
+  document.querySelectorAll('.av').forEach(b=>b.classList.toggle('sel',b.textContent===a));
+}
 function home(){
   app.innerHTML=`<h1><i>+</i> Plus<br><i>−</i> Minus<br><i>✓</i> Weg!</h1>
   <input id="name" placeholder="Dein Name" maxlength="12">
+  <p>Wähle deinen Avatar</p><div class="avs">${AVATARS.map(a=>`<button class="av ${a===avatar?'sel':''}" onclick="choose('${a}')">${a}</button>`).join('')}</div>
+  <button id="solo">Alleine gegen Robo</button>
   <button id="new">Spiel erstellen</button>
   <input id="code" placeholder="4-stelliger Raumcode" inputmode="numeric" maxlength="4">
   <button class="alt" id="join">Beitreten</button><p id="msg" class="msg"></p>`;
-  const name=()=>$('name').value.trim()||'Spieler';
+  const name=()=>avatar+' '+($('name').value.trim()||'Spieler');
+  $('solo').onclick=()=>{
+    session={name:name(),isHost:true};save('wuerfel_session',session);
+    host={solo:true,owner:me,phase:'lobby',players:[{id:me,name:name(),hand:[]},{id:'bot',name:'🤖 Robo',bot:true,hand:[]}],turn:0};
+    send();act(me,'start');
+  };
   $('new').onclick=()=>{
     const code=String(1000+Math.random()*9000|0);
     session={code,name:name(),isHost:true};save('wuerfel_session',session);
