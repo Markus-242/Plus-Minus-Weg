@@ -56,6 +56,18 @@ button:active{transform:translateY(3px);box-shadow:0 2px 0 #0005}
 .die.ready{cursor:pointer;outline:5px solid #5eead4;outline-offset:6px;animation:pulse 1s ease-in-out infinite alternate}
 @keyframes pulse{to{transform:scale(1.08)}}
 button.wrong,.card.sel.wrong{background:#ff4d5e;color:#fff;animation:shake .4s}
+.players .soon{outline:2px dashed #5eead4}
+.who{font-size:18px}
+.table{display:grid;grid-template-columns:1fr 1.4fr 1fr;align-items:center;gap:8px;background:#0003;border-radius:24px;padding:18px 8px 10px}
+.col{display:flex;flex-direction:column;align-items:center;justify-content:space-between;gap:14px;min-width:0}
+.col small{opacity:.8;font-size:13px}
+.table .die{width:104px;height:104px;padding:12px;margin:0}
+.table .die s{width:18px;height:18px}
+.table .played{min-height:96px;align-content:center;gap:4px}
+.table .played span{width:32px;line-height:44px;font-size:22px}
+.msg{font-size:17px;min-height:0}
+.actions{display:grid;grid-template-columns:3fr 2fr;gap:10px}
+.menu{background:none;box-shadow:none;color:#fffb;font-size:15px;font-weight:400;margin-top:20px}
 </style>
 </head>
 <body>
@@ -264,7 +276,7 @@ function home(){
   <button id="solo">Alleine gegen Robo</button>
   <button id="new">Spiel erstellen</button>
   <input id="code" placeholder="4-stelliger Raumcode" inputmode="numeric" maxlength="4">
-  <button class="alt" id="join">Beitreten</button><button class="alt" onclick="testSound()">🔊 Ton testen</button><p id="msg" class="msg"></p><small>Version 12</small>`;
+  <button class="alt" id="join">Beitreten</button><button class="alt" onclick="testSound()">🔊 Ton testen</button><p id="msg" class="msg"></p><small>Version 13</small>`;
   const name=()=>avatar+' '+($('name').value.trim()||'Spieler');
   $('solo').onclick=()=>{
     session={name:name(),isHost:true};save('wuerfel_session',session);
@@ -304,24 +316,22 @@ function render(){
     app.innerHTML=`<div style="font-size:80px">🎉🏆🎉</div><h1>${esc(v.winner)} gewinnt!</h1><p>${esc(v.msg)}</p>${list}
     ${v.owner?`<button onclick="emit('start')">Neue Runde</button>`:''}<div style="height:40px"></div>${exit}`;
   }else{
-    const t=v.myTurn, can=v.die&&solve(v.hand,v.die), ok=sel.length&&solve(sel.map(i=>v.hand[i]),v.die,true);
-    let btn='';
-    if(t&&!v.die)btn='<p><b>👆 Tippe auf den Würfel</b></p>';
-    else if(t){
-      btn=`<button id="play" onclick="tryPlay()">Karten ablegen</button>`;
-      btn+=`<button class="alt" onclick="emit('draw')" ${v.drawn?'disabled':''}>1 Karte ziehen</button><button class="alt" onclick="emit('pass')">Weitergeben ➡️</button>`;
-    }
-    const n=v.players.length, who=k=>esc(v.players[k].name);
-    app.innerHTML=`<div class="turn"><div>Jetzt dran<b>${t?'Du':who(v.turn)}</b></div><div>Als Nächstes<b>${who((v.turn+1)%n)}</b></div></div>
-    ${list}<div class="stage"><div id="die" class="die ${rolling?'roll':t&&!v.die?'ready':''}" ${t&&!v.die&&!rolling?`role="button" tabindex="0" aria-label="Würfeln" onclick="emit('roll')"`:''}>${pips(rolling?face:v.shown||0)}</div></div>
-    <div class="pile">
-    <button class="back ${fx.draw?'shake':''}" aria-label="Kartenstapel" onclick="emit('draw')" ${t&&v.die&&!v.drawn&&!rolling?'':'disabled'}>?</button>
-    ${v.card?`<div class="new">${v.card}</div>`:''}
-    <small>${v.card?'Deine gezogene Karte':'Verdeckter Stapel'}</small></div>
-    ${v.played.length?`<div class="played ${fx.play?'fly':''}">${v.played.map((c,i)=>`<span style="animation-delay:${i*.12}s">${c}</span>`).join('')}<small>Zuletzt abgelegt</small></div>`:''}
+    const t=v.myTurn, n=v.players.length, next=(v.turn+1)%n, off=rolling?'disabled':'';
+    const chips=v.players.map((p,k)=>`<span class="${k===v.turn?'on':k===next?'soon':''}">${esc(p.name)} <b>${p.n}</b></span>`).join('');
+    const stack=v.card
+      ?`<div class="new">${v.card}</div><small>Gezogen</small>`
+      :`<button class="back ${fx.draw?'shake':''}" aria-label="Karte ziehen" onclick="emit('draw')" ${t&&v.die&&!v.drawn&&!rolling?'':'disabled'}>?</button><small>${t&&v.die&&!v.drawn?'Antippen: ziehen':'Stapel'}</small>`;
+    app.innerHTML=`<div class="players">${chips}</div>
+    <p class="who">${t?'<b>Du bist dran</b>':'<b>'+esc(v.players[v.turn].name)+'</b> ist dran'}, danach ${esc(v.players[next].name)}</p>
+    <div class="table">
+      <div class="col">${stack}</div>
+      <div class="col"><div id="die" class="die ${rolling?'roll':t&&!v.die?'ready':''}" ${t&&!v.die&&!rolling?`role="button" tabindex="0" aria-label="Würfeln" onclick="emit('roll')"`:''}>${pips(rolling?face:v.shown||0)}</div><small>${t&&!v.die?'Antippen: würfeln':'Würfel'}</small></div>
+      <div class="col"><div class="played ${fx.play?'fly':''}">${v.played.map((c,k)=>`<span style="animation-delay:${k*.12}s">${c}</span>`).join('')}</div><small>Abgelegt</small></div>
+    </div>
     <p class="msg">${rolling?'Der Würfel rollt …':esc(v.msg)}</p>
-    ${rolling?'':btn}
-    <div class="hand ${fx.deal?'deal':''}">${v.hand.map((c,i)=>`<button class="card ${sel.includes(i)?'sel':''}" style="animation-delay:${i*.11}s" onclick="pick(${i})">${c}</button>`).join('')}</div>${exit}`;
+    <div class="hand ${fx.deal?'deal':''}">${v.hand.map((c,k)=>`<button class="card ${sel.includes(k)?'sel':''}" style="animation-delay:${k*.11}s" onclick="pick(${k})">${c}</button>`).join('')}</div>
+    ${t&&v.die?`<div class="actions"><button id="play" onclick="tryPlay()" ${off}>Karten ablegen</button><button class="alt" onclick="emit('pass')" ${off}>Weitergeben</button></div>`:''}
+    <button class="menu" id="leave" onclick="leave()">Hauptmenü</button>`;
   }
 }
 function tryPlay(){
