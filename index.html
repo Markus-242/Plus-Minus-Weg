@@ -185,15 +185,29 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&session&&
 
 /* ---------- Ton und Würfelanimation ---------- */
 let audio, rolling=false, face=1;
-document.addEventListener('pointerdown',()=>{
-  try{audio=audio||new (window.AudioContext||window.webkitAudioContext)();audio.resume()}catch(e){}
-});
-function tone(freq,at,len,type){
+function unlockAudio(){
+  try{
+    // Ton auch bei Stummschalter abspielen (neuere iPhones)
+    if(navigator.audioSession)navigator.audioSession.type='playback';
+    audio=audio||new (window.AudioContext||window.webkitAudioContext)();
+    if(audio.state!=='running'){
+      audio.resume();
+      const src=audio.createBufferSource();src.buffer=audio.createBuffer(1,1,22050);
+      src.connect(audio.destination);src.start(0);
+    }
+  }catch(e){}
+}
+// iOS erlaubt Ton erst nach touchend/click, nicht schon beim Berühren
+['touchend','click','keydown'].forEach(t=>document.addEventListener(t,unlockAudio,true));
+function testSound(){unlockAudio();[523,659,784].forEach((f,i)=>tone(f,.1+i*.15,.3,'triangle'))}
+function tone(freq,at=0,len=.18,type='sine'){
+  unlockAudio();
   if(!audio)return;
-  const o=audio.createOscillator(),g=audio.createGain(),t=audio.currentTime+at;
+  const t=audio.currentTime+at,o=audio.createOscillator(),g=audio.createGain();
   o.type=type;o.frequency.value=freq;
-  g.gain.setValueAtTime(.25,t);g.gain.exponentialRampToValueAtTime(.001,t+len);
-  o.connect(g);g.connect(audio.destination);o.start(t);o.stop(t+len);
+  const vol=type==='square'?.06:.12;
+  g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(vol,t+.012);g.gain.exponentialRampToValueAtTime(.0001,t+len);
+  o.connect(g).connect(audio.destination);o.start(t);o.stop(t+len+.02);
 }
 const PIPS=[[],[4],[2,6],[2,4,6],[0,2,6,8],[0,2,4,6,8],[0,2,3,5,6,8]];
 const pips=n=>Array.from({length:9},(_,i)=>`<s class="${PIPS[n].includes(i)?'p':''}"></s>`).join('');
@@ -207,6 +221,7 @@ function animate(){
 
 // Kartengeräusch: kurzes, gefiltertes Rauschen
 function swish(at,freq=2500){
+  unlockAudio();
   if(!audio)return;
   const n=audio.sampleRate*.14|0, buf=audio.createBuffer(1,n,audio.sampleRate), d=buf.getChannelData(0);
   for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*Math.sin(Math.PI*i/n);
@@ -238,7 +253,7 @@ function home(){
   <button id="solo">Alleine gegen Robo</button>
   <button id="new">Spiel erstellen</button>
   <input id="code" placeholder="4-stelliger Raumcode" inputmode="numeric" maxlength="4">
-  <button class="alt" id="join">Beitreten</button><p id="msg" class="msg"></p>`;
+  <button class="alt" id="join">Beitreten</button><button class="alt" onclick="testSound()">🔊 Ton testen</button><p id="msg" class="msg"></p><small>Version 8</small>`;
   const name=()=>avatar+' '+($('name').value.trim()||'Spieler');
   $('solo').onclick=()=>{
     session={name:name(),isHost:true};save('wuerfel_session',session);
