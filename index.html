@@ -53,6 +53,8 @@ button:active{transform:translateY(3px);box-shadow:0 2px 0 #0005}
 .avs{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}
 .av{padding:8px 0;font-size:24px;background:#ffffff1a;box-shadow:none}
 .av.sel{background:#5eead4}
+.die.ready{cursor:pointer;outline:5px solid #5eead4;outline-offset:6px;animation:pulse 1s ease-in-out infinite alternate}
+@keyframes pulse{to{transform:scale(1.08)}}
 </style>
 </head>
 <body>
@@ -278,20 +280,21 @@ function render(){
   }else{
     const t=v.myTurn, can=v.die&&solve(v.hand,v.die), ok=sel.length&&solve(sel.map(i=>v.hand[i]),v.die,true);
     let btn='';
-    if(t&&!v.die)btn=`<button onclick="emit('roll')">Würfeln</button>`;
+    if(t&&!v.die)btn='<p><b>👆 Tippe auf den Würfel</b></p>';
     else if(t&&can)btn=`<button onclick="emit('play',sel)" ${ok?'':'disabled'}>Karten ablegen</button>`;
     else if(t&&!v.drawn)btn=`<button onclick="emit('draw')">Geht nicht – 1 Karte ziehen</button>`;
-    else if(t)btn=`<button onclick="emit('pass')">Weiter</button>`;
+    else if(t)btn=`<button onclick="emit('pass')">Weiter ➡️ nächster Spieler</button>`;
     const n=v.players.length, who=k=>esc(v.players[k].name);
     app.innerHTML=`<div class="turn"><div>Jetzt dran<b>${t?'Du':who(v.turn)}</b></div><div>Als Nächstes<b>${who((v.turn+1)%n)}</b></div></div>
-    ${list}<div class="stage"><div id="die" class="die ${rolling?'roll':''}">${pips(rolling?face:v.shown||0)}</div></div>
+    ${list}<div class="stage"><div id="die" class="die ${rolling?'roll':t&&!v.die?'ready':''}" ${t&&!v.die&&!rolling?`role="button" tabindex="0" aria-label="Würfeln" onclick="emit('roll')"`:''}>${pips(rolling?face:v.shown||0)}</div></div>
     <div class="pile">
     <button class="back ${fx.draw?'shake':''}" aria-label="Kartenstapel" onclick="emit('draw')" ${t&&v.die&&!can&&!v.drawn&&!rolling?'':'disabled'}>?</button>
     ${v.card?`<div class="new">${v.card}</div>`:''}
     <small>${v.card?'Deine gezogene Karte':'Verdeckter Stapel'}</small></div>
     ${v.played.length?`<div class="played ${fx.play?'fly':''}">${v.played.map((c,i)=>`<span style="animation-delay:${i*.12}s">${c}</span>`).join('')}<small>Zuletzt abgelegt</small></div>`:''}
     <p class="msg">${rolling?'Der Würfel rollt …':esc(v.msg)}</p>
-    <div class="hand ${fx.deal?'deal':''}">${v.hand.map((c,i)=>`<button class="card ${sel.includes(i)?'sel':''}" style="animation-delay:${i*.11}s" onclick="pick(${i})">${c}</button>`).join('')}</div>${rolling?'':btn}${exit}`;
+    ${rolling?'':btn}
+    <div class="hand ${fx.deal?'deal':''}">${v.hand.map((c,i)=>`<button class="card ${sel.includes(i)?'sel':''}" style="animation-delay:${i*.11}s" onclick="pick(${i})">${c}</button>`).join('')}</div>${exit}`;
   }
 }
 function pick(i){
