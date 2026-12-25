@@ -222,6 +222,8 @@ function unlockAudio(){
 }
 // iOS erlaubt Ton erst nach touchend/click, nicht schon beim Berühren
 ['touchend','click','keydown'].forEach(t=>document.addEventListener(t,unlockAudio,true));
+// Nach App-Wechsel oder Bildschirmsperre bleibt der iPhone-Ton oft stumm: neu anlegen
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&audio){try{audio.close()}catch(e){}audio=null}});
 function testSound(){unlockAudio();[523,659,784].forEach((f,i)=>tone(f,.1+i*.15,.3,'triangle'))}
 function tone(freq,at=0,len=.18,type='sine'){
   unlockAudio();
@@ -276,7 +278,7 @@ function home(){
   <button id="solo">Alleine gegen Robo</button>
   <button id="new">Spiel erstellen</button>
   <input id="code" placeholder="4-stelliger Raumcode" inputmode="numeric" maxlength="4">
-  <button class="alt" id="join">Beitreten</button><button class="alt" onclick="testSound()">🔊 Ton testen</button><p id="msg" class="msg"></p><small>Version 13</small>`;
+  <button class="alt" id="join">Beitreten</button><button class="alt" onclick="testSound()">🔊 Ton testen</button><p id="msg" class="msg"></p><small>Version 14</small>`;
   const name=()=>avatar+' '+($('name').value.trim()||'Spieler');
   $('solo').onclick=()=>{
     session={name:name(),isHost:true};save('wuerfel_session',session);
@@ -331,6 +333,7 @@ function render(){
     <p class="msg">${rolling?'Der Würfel rollt …':esc(v.msg)}</p>
     <div class="hand ${fx.deal?'deal':''}">${v.hand.map((c,k)=>`<button class="card ${sel.includes(k)?'sel':''}" style="animation-delay:${k*.11}s" onclick="pick(${k})">${c}</button>`).join('')}</div>
     ${t&&v.die?`<div class="actions"><button id="play" onclick="tryPlay()" ${off}>Karten ablegen</button><button class="alt" onclick="emit('pass')" ${off}>Weitergeben</button></div>`:''}
+    <button class="menu" onclick="testSound()">🔊 Ton testen</button>
     <button class="menu" id="leave" onclick="leave()">Hauptmenü</button>`;
   }
 }
